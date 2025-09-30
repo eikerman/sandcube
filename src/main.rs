@@ -11,6 +11,11 @@ const SPEED: f32 = 50.;
 #[derive(Resource)]
 struct PlayerSpeed(f32);
 
+#[derive(Event)]
+struct BallSpawn {
+    position: Vec3,
+}
+
 #[derive(Component)]
 struct Player;
 
@@ -25,11 +30,48 @@ fn main() {
                         (player_look,
                          player_move.after(player_look),
                          focus_events,
+                         spawn_ball,
+                         shoot_ball.before(spawn_ball).before(focus_events),
                          toggle_grab.run_if(input_just_released(KeyCode::Escape))
                         ));
         app.add_observer(apply_grab);
+        app.add_event::<BallSpawn>();
         app.run();
 }
+
+fn spawn_ball(
+    mut events: EventReader<BallSpawn>,
+    mut commands: Commands,
+    mut mesh_assets: ResMut<Assets<Mesh>>,
+    mut material_assets: ResMut<Assets<StandardMaterial>>,
+) {
+    for spawn in events.read() {
+        commands.spawn((
+            Transform::from_translation(spawn.position),
+            Mesh3d(mesh_assets.add(Sphere::new(1.))),
+            MeshMaterial3d(material_assets.add(StandardMaterial::default())),
+            ));
+    }
+
+}
+
+fn shoot_ball(
+    inputs: Res<ButtonInput<MouseButton>>,
+    player: Single<&Transform, With<Player>>,
+    mut spawner: EventWriter<BallSpawn>,
+    window: Single<&Window, With<PrimaryWindow>>,
+) {
+    if window.cursor_options.visible {
+        return;
+    }
+    if !inputs.just_pressed(MouseButton::Left) {
+        return;
+    }
+    spawner.write(BallSpawn {
+        position: player.translation,
+    });
+}
+
 
 fn focus_events(
     mut events: EventReader<WindowFocused>,
@@ -127,7 +169,7 @@ fn spawn_map(
             ..Default::default()
         });
         commands.spawn((
-            Transform::from_translation(Vec3::new((-8.0 + h as f32 * 2.0), 0.0, -75.0)),
+            Transform::from_translation(Vec3::new(-8.0 + h as f32 * 2.0, 0.0, -75.0)),
             Mesh3d(ball_mesh.clone()),
             MeshMaterial3d(ball_material)
             ));
