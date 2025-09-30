@@ -5,7 +5,9 @@ use bevy::window::PrimaryWindow;
 use bevy::window::CursorGrabMode;
 use bevy::window::WindowFocused;
 use bevy::input::common_conditions::input_just_released;
-// Left off at 22:34 https://www.youtube.com/watch?v=nE76GGICofU
+use rand::SeedableRng;
+
+// Left off at 34:01 https://www.youtube.com/watch?v=nE76GGICofU
 const SPEED: f32 = 50.;
 
 #[derive(Resource)]
@@ -14,6 +16,7 @@ struct PlayerSpeed(f32);
 #[derive(Event)]
 struct BallSpawn {
     position: Vec3,
+    velocity: Vec3,
 }
 
 #[derive(Component)]
@@ -22,10 +25,55 @@ struct Player;
 #[derive(Event, Deref)]
 struct GrabEvent(bool);
 
+#[derive(Component)]
+struct Velocity(Vec3);
+
+#[derive(Resource)]
+struct BallData {
+    mesh: Handle<Mesh>,
+    materials: Vec<Handle<StandardMaterial>>,
+    rng: std::sync::Mutex<rand::rngs::StdRng>,
+}
+impl BallData {
+    fn mesh(&self) -> Handle<Mesh> {
+        self.mesh.clone()
+    }
+    fn materials(&self) -> Handle<StandardMaterial> {
+        use rand::seq::SliceRandom;
+        let mut rng = self.rng.lock().unwrap();
+        self.materials.choose(&mut *rng).unwrap().clone()
+    }
+}
+impl FromWorld for BallData {
+    fn from_world(world: &mut World) -> Self {
+        let mesh = world.resource_mut::<Assets<Mesh>>()
+            .add(Sphere::new(1.));
+        let mut materials: Vec::<Handle<StandardMaterial>> = Vec::new();
+        let mut mat_assets = world
+            .resource_mut::<Assets<StandardMaterial>>();
+        for i in 0..36 {
+            let color = Color::hsl((i * 10) as f32, 1., 0.5);
+            materials.push(mat_assets.add(StandardMaterial {
+                base_color: color,
+                ..Default::default()
+            }));
+        }
+        let seed  = 5u64;
+        BallData {
+            mesh,
+            materials,
+            rng: std::sync::Mutex::new(rand::rngs::StdRng::seed_from_u64(seed)),
+        }
+    }
+}
+
+
 fn main() {
     let mut app =App::new();
         app.add_plugins(DefaultPlugins);
         app.add_systems(Startup, (setup_cam, spawn_map));
+        app.insert_resource(Time::<Fixed>::from_hz(30.));
+        app.add_systems(FixedUpdate,apply_velocity);
         app.add_systems(Update,
                         (player_look,
                          player_move.after(player_look),
@@ -36,20 +84,21 @@ fn main() {
                         ));
         app.add_observer(apply_grab);
         app.add_event::<BallSpawn>();
+        app.init_resource::<BallData>();
         app.run();
 }
 
 fn spawn_ball(
     mut events: EventReader<BallSpawn>,
     mut commands: Commands,
-    mut mesh_assets: ResMut<Assets<Mesh>>,
-    mut material_assets: ResMut<Assets<StandardMaterial>>,
+    ball_data: Res<BallData>,
 ) {
     for spawn in events.read() {
         commands.spawn((
             Transform::from_translation(spawn.position),
-            Mesh3d(mesh_assets.add(Sphere::new(1.))),
-            MeshMaterial3d(material_assets.add(StandardMaterial::default())),
+            Mesh3d(ball_data.mesh()),
+            MeshMaterial3d(ball_data.materials()),
+            Velocity(spawn.velocity)
             ));
     }
 
@@ -69,9 +118,18 @@ fn shoot_ball(
     }
     spawner.write(BallSpawn {
         position: player.translation,
+        velocity: player.forward().as_vec3() *15.
     });
 }
 
+fn apply_velocity(
+    mut objects: Query<(&mut Transform, &Velocity)>,
+    time : Res<Time>,
+) {
+    for (mut transform, velocity) in &mut objects {
+        transform.translation += velocity.0 * time.delta_secs();
+    }
+}
 
 fn focus_events(
     mut events: EventReader<WindowFocused>,
@@ -154,24 +212,14 @@ fn setup_cam(
 
 fn spawn_map(
     mut commands: Commands,
-    mut mesh_assets: ResMut<Assets<Mesh>>,
-    mut material_assets: ResMut<Assets<StandardMaterial>>,
-) {
+    ball_data: Res<BallData>,
+){
    commands.spawn(DirectionalLight::default());
-    let ball_mesh = mesh_assets.add(Sphere::new(1.));
-    let number_of_balls = 16;
-    for h in 0..number_of_balls {
-        let color = Color::hsl(
-            (h as f32 / number_of_balls as f32) * 360.0, 1.0, 0.5
-        );
-        let ball_material = material_assets.add(StandardMaterial {
-            base_color: color,
-            ..Default::default()
-        });
+    for h in 0..ball_data.materials.len() {
         commands.spawn((
             Transform::from_translation(Vec3::new(-8.0 + h as f32 * 2.0, 0.0, -75.0)),
-            Mesh3d(ball_mesh.clone()),
-            MeshMaterial3d(ball_material)
+            Mesh3d(ball_data.mesh()),
+            MeshMaterial3d(ball_data.materials[h].clone()),
             ));
     }
 
