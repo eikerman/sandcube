@@ -10,6 +10,8 @@ use rand::SeedableRng;
 // Left off at 34:01 https://www.youtube.com/watch?v=nE76GGICofU
 const SPEED: f32 = 50.;
 
+const GRAVITY: Vec3 = Vec3::new(0., -9.81, 0.);
+
 #[derive(Resource)]
 struct PlayerSpeed(f32);
 
@@ -25,7 +27,7 @@ struct Player;
 #[derive(Event, Deref)]
 struct GrabEvent(bool);
 
-#[derive(Component)]
+#[derive(Component, Deref, DerefMut)]
 struct Velocity(Vec3);
 
 #[derive(Resource)]
@@ -73,7 +75,10 @@ fn main() {
         app.add_plugins(DefaultPlugins);
         app.add_systems(Startup, (setup_cam, spawn_map));
         app.insert_resource(Time::<Fixed>::from_hz(30.));
-        app.add_systems(FixedUpdate,apply_velocity);
+        app.add_systems(FixedUpdate,(
+            apply_velocity,
+            apply_gravity.before(apply_velocity)
+        ));
         app.add_systems(Update,
                         (player_look,
                          player_move.after(player_look),
@@ -120,6 +125,13 @@ fn shoot_ball(
         position: player.translation,
         velocity: player.forward().as_vec3() *15.
     });
+}
+
+fn apply_gravity(mut objects: Query<&mut Velocity>, time: Res<Time>) {
+    let g = GRAVITY * time.delta_secs();
+    for mut velocity in &mut objects {
+        **velocity += g;
+    }
 }
 
 fn apply_velocity(
