@@ -77,7 +77,8 @@ fn main() {
         app.insert_resource(Time::<Fixed>::from_hz(30.));
         app.add_systems(FixedUpdate,(
             apply_velocity,
-            apply_gravity.before(apply_velocity)
+            apply_gravity.before(apply_velocity),
+            bounce.before(apply_gravity)
         ));
         app.add_systems(Update,
                         (player_look,
@@ -143,6 +144,16 @@ fn apply_velocity(
     }
 }
 
+fn bounce(
+    mut balls: Query<(&Transform, &mut Velocity)>,
+) {
+    for (transform, mut velocity) in &mut balls {
+        if transform.translation.y < 0. && velocity.y <0. {
+            velocity.y *= -1.;
+        }
+    }
+}
+
 fn focus_events(
     mut events: EventReader<WindowFocused>,
     mut commands: Commands,
@@ -159,6 +170,7 @@ fn toggle_grab(
     window.focused = !window.focused;
     commands.trigger(GrabEvent(window.focused));
 }
+
 fn apply_grab(
     grab: Trigger<GrabEvent>,
     mut window: Single<&mut Window, With<PrimaryWindow>>,
